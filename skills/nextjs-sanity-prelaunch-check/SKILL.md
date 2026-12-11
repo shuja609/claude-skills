@@ -1,6 +1,6 @@
 ---
 name: nextjs-sanity-prelaunch-check
-description: Pre-launch review for a Next.js site that uses Sanity as its CMS. Covers Sanity tokens and CORS, draft preview, content webhooks and revalidation, images, SEO metadata, redirects and multi-language setups. Use before going live or after migrating a site to Next.js and Sanity.
+description: Pre-launch review for a Next.js site that uses Sanity as its CMS. Covers Sanity tokens and CORS, draft preview, content webhooks and revalidation, images, SEO metadata, redirects and multi-language setups. Use before going live, after migrating a site to Next.js and Sanity, or when published content does not update or preview does not work. Not for Sanity schema design from scratch or for sites on other CMSs.
 ---
 
 # Next.js + Sanity pre-launch check
@@ -16,9 +16,10 @@ Review a Next.js site fed by Sanity before it goes live. Report first; change co
 ## Checklist
 
 ### 1. Sanity access
-- Tokens: a **read** token is only needed server-side for drafts or a private dataset. A **write** token must never reach the browser or a `NEXT_PUBLIC_*` variable.
+- Tokens: a **read** token is only needed server-side for drafts or a private dataset. A **write** token must never reach the browser or a `NEXT_PUBLIC_*` variable. If a token is passed to the browser for live preview, it must be a Viewer-level token.
+- A token created in the wrong Sanity project is a common cause of strange failures, such as the draft-mode route returning a 500. Confirm project id and dataset match the token.
 - Check the repo and built bundle for tokens. Rotate any that leaked.
-- CORS origins list only the real domains (production, staging, local). No `*` with credentials.
+- CORS origins list only the real domains (production, staging, local). A missing origin, often `localhost`, shows up as a CORS error naming the origin the browser sent. No `*` with credentials.
 - If the dataset is public, make sure nothing private is stored in it.
 
 ### 2. Queries
@@ -29,10 +30,13 @@ Review a Next.js site fed by Sanity before it goes live. Report first; change co
 ### 3. Draft preview
 - Preview or draft mode is gated by a secret and works for editors, and published visitors never see drafts.
 - Draft queries use the `previewDrafts` perspective or equivalent for the installed client version.
+- Enabling draft mode only sets a cookie. If editors still see published content, the data-fetching layer is not switching. Check that a cached or tagged fetch wrapper keys on draft state, so the published result is not served in draft mode.
+- Use a separate client for drafts (token, no CDN). Mixing one client for both is a common way to leak unpublished text or pollute the cache.
 
 ### 4. Publishing flow (revalidation)
-- A Sanity webhook calls a protected route that revalidates affected paths or tags, and the request signature is verified (`next-sanity` provides `parseBody` for this).
+- A Sanity webhook calls a protected route that revalidates affected paths or tags, and the request signature is verified (`next-sanity` provides `parseBody` for this, and it supports App Router route handlers; the Pages Router needs another validation approach). An unverified webhook lets anyone trigger revalidation.
 - Test it: edit a document in the Studio, publish, and confirm the live page changes without a redeploy.
+- "The webhook fires but the page stays stale" usually means two caches: Next.js revalidates, but Sanity's CDN returns the response it had a moment earlier. Check CDN usage for the fetch and the `revalidateTag` call signature for the installed Next.js version, since the one-argument form is deprecated in Next.js 16. Read the current docs before changing it.
 - Pages that should be static are static; pages that need fresh data say so explicitly.
 - If the site is exported as static files, check how content changes trigger a rebuild instead.
 

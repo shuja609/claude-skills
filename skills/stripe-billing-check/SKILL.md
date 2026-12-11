@@ -1,6 +1,6 @@
 ---
 name: stripe-billing-check
-description: Review a Stripe integration (Checkout, subscriptions, webhooks, customer portal) for correctness and safety. Use before launching paid plans, when subscriptions get out of sync with the database, or when reviewing an AI-generated billing flow.
+description: Review a Stripe integration (Checkout, subscriptions, webhooks, customer portal) for correctness and safety. Use before launching paid plans, when subscriptions get out of sync with the database, when webhooks fail signature verification, or when reviewing an AI-generated billing flow. Not for other payment providers, tax or accounting questions, or setting up Stripe from scratch.
 ---
 
 # Stripe billing check
@@ -20,7 +20,8 @@ Review how an app takes money and keeps access in sync with Stripe. Report findi
 - Subscription state, plan and period end should be written only by the webhook handler (server side, with the service role). Users must not be able to write those columns.
 
 ### 2. Webhook endpoint
-- The signature is verified with the endpoint secret, using the **raw request body** (`stripe.webhooks.constructEvent`). Parsing JSON first breaks verification.
+- The signature is verified with the endpoint secret, using the **raw request body** (`stripe.webhooks.constructEvent`). Parsing JSON first breaks verification. This is the most common production failure: it verifies on a laptop, then fails after deploy because a framework, middleware or serverless platform already parsed or altered the body. In a Next.js App Router handler, read the body with `await req.text()`.
+- Each endpoint has its own signing secret. Test mode, live mode and the Stripe CLI (`stripe listen`) all use different secrets. A "signature verification failed" error is very often the wrong secret for that environment.
 - The endpoint secret and secret API key come from server environment variables, never from client code.
 - Respond with 2xx quickly. Do slow work after acknowledging, or in a queue. Stripe retries failed deliveries.
 - Handlers are idempotent: store processed `event.id` values, or make writes safe to repeat. Events can arrive more than once and out of order.
@@ -41,6 +42,8 @@ Check the current Stripe docs for the exact event list and object shapes before 
 
 ### 5. Money logic
 - Prices come from Stripe Price ids stored in configuration, not from amounts sent by the browser.
+- Free trials and credits are granted once per customer, not once per signup. Check for a loop where cancelling and re-subscribing, or creating a new account, gives a new trial or fresh credits.
+- Check redirect URLs passed to Checkout and the portal (`success_url`, `return_url`): they should be built server side from known paths, not copied from request parameters.
 - Use idempotency keys on create calls that must not run twice.
 - Plan changes, proration, cancellation at period end and failed-payment (dunning) behaviour are decided on purpose, not left to defaults.
 - If usage or credits are tied to a plan, check the reset logic runs on the paid invoice, not on page load.
@@ -67,7 +70,7 @@ Check the current Stripe docs for the exact event list and object shapes before 
 - **High:** state can drift from Stripe (no idempotency, no signature check, missing events).
 - **Medium / Low:** edge cases and hygiene.
 
-Finish with the first three fixes, and a minimal, correct webhook handler skeleton in the project's own language and framework. Say "not verified" for anything you could not see.
+Finish with the first three fixes. For a Next.js project, compare the existing handler with [references/webhook-handler-nextjs.md](references/webhook-handler-nextjs.md) and adapt the skeleton to the project's own language and framework. Say "not verified" for anything you could not see.
 
 ## Rules
 

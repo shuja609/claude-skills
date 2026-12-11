@@ -1,6 +1,6 @@
 ---
 name: supabase-rls-audit
-description: Audit a Supabase project's Row Level Security, auth and key handling. Use when reviewing an app built with Lovable, Replit, Cursor or similar tools, before launch, or when asked whether a Supabase backend is safe. Reports findings by severity and does not change anything without approval.
+description: Audit a Supabase project's Row Level Security, auth and key handling. Use when reviewing an app built with Lovable, Replit, Cursor or similar tools, before launch, or when asked whether a Supabase backend is safe. Reports findings by severity and does not change anything without approval. Not for Firebase, plain Postgres without Supabase, or writing new features.
 ---
 
 # Supabase RLS audit
@@ -14,12 +14,17 @@ Review how a Supabase backend protects data. Read-only: report findings, propose
 - Which roles exist in the app (anonymous visitor, signed-in user, admin, staff, etc.).
 - If you cannot see the schema, ask for it. Do not guess policies.
 
+## Why this matters
+
+Missing RLS is the most common serious finding in AI-built apps. Public write-ups of a 2025 incident (CVE-2025-48757) describe 170+ Lovable apps whose tables were readable with the public anon key. The pattern is simple: tools generate SQL migrations that create tables without enabling RLS, and nobody notices because the app works. Another common pattern: RLS gets enabled with no policies, everything breaks, and someone switches it off "temporarily" and ships it that way.
+
 ## Checklist
 
 ### 1. RLS is on everywhere it matters
 - Every table in an exposed schema (default `public`) has `ENABLE ROW LEVEL SECURITY`.
-- A table with RLS enabled and no policies denies all access. That is safe but may be a bug; note it.
-- Tables created by hand in the dashboard are easy to miss. Compare the live table list with the migrations.
+- A table with RLS enabled and no policies denies all access. That is safe but may be a bug; note it. Never recommend switching RLS off to fix an error. Write the policy.
+- Tables created through SQL migrations do not get RLS automatically. Compare the live table list with the migrations to catch tables created by hand.
+- Run the Supabase Security Advisor (dashboard) and read its findings, such as RLS disabled in public or RLS enabled with no policy. Treat it as a starting point, not the whole audit.
 
 ### 2. Policy quality
 - Flag `USING (true)` and `WITH CHECK (true)` on anything that is not intentionally public.
@@ -48,6 +53,15 @@ Review how a Supabase backend protects data. Read-only: report findings, propose
 - Email confirmation setting matches the product.
 - Redirect URL allow-list does not contain wildcards you do not need.
 - Password and OTP rate limits are not disabled.
+
+### 7. Prove it, do not just read it
+- The SQL editor in the dashboard runs with elevated rights and bypasses RLS, so a query that "works" there proves nothing about what a visitor can do.
+- Test the way an attacker would: call the REST API with only the anon key and confirm protected tables return no rows or an error. Use the project's own URL and key, as placeholders in your report, and only on the project you were asked to audit. See [references/policy-examples.md](references/policy-examples.md) for a test command and example policies.
+- Test as a second signed-in user: can they read or edit the first user's rows?
+
+### 8. Other leaks that RLS does not cover
+- Third-party tokens stored in tables (broker, calendar, CRM access tokens) should be encrypted at rest, not stored as plain text.
+- Open redirects after login (`?next=` or `redirectTo` taken from the URL without a check) and trial or credit abuse loops (a new account getting free credits every time) are logic bugs worth a look in the same pass.
 
 ## Output format
 
